@@ -64,26 +64,57 @@ router.get('/:id', async (req, res) => {
  */
 router.post('/', async (req, res) => {
   try {
-    const { name, description, category } = req.body;
+    const { name, description, category, image } = req.body;
 
     // Validate required fields
-    if (!name || !description || !category) {
+    if (!name || typeof name !== 'string' || name.trim().length < 2) {
       return res.status(400).json({ 
-        error: 'Name, description, and category are required' 
+        error: 'Name is required and must be at least 2 characters long' 
+      });
+    }
+    if (!description || typeof description !== 'string' || description.trim().length < 5) {
+      return res.status(400).json({ 
+        error: 'Description is required and must be at least 5 characters long' 
+      });
+    }
+    if (!category || typeof category !== 'string' || category.trim().length < 2) {
+      return res.status(400).json({ 
+        error: 'Category is required and must be at least 2 characters long' 
       });
     }
 
+    const cleanName = name.trim();
+    const cleanDescription = description.trim();
+    const cleanCategory = category.trim();
+
+    // Check for duplicate name (case-insensitive)
+    const existingItem = await Item.findOne({ 
+      name: { $regex: new RegExp(`^${cleanName.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&')}$`, 'i') } 
+    });
+    if (existingItem) {
+      return res.status(400).json({ 
+        error: `Item with the name "${cleanName}" already exists in the inventory` 
+      });
+    }
+
+    // Auto-generate image if not provided or empty
+    const seed = cleanName.toLowerCase().replace(/[^a-z0-9]/g, '');
+    const finalImage = image && image.trim() !== '' 
+      ? image.trim() 
+      : `https://picsum.photos/seed/${seed || 'item'}/400/300`;
+
     // Generate text for embedding (combine name, description, and category)
-    const textForEmbedding = `${name} ${description} ${category}`;
+    const textForEmbedding = `${cleanName} ${cleanDescription} ${cleanCategory}`;
     
     // Generate embedding
     const embedding = await generateEmbedding(textForEmbedding);
 
     // Create new item
     const newItem = new Item({
-      name: name.trim(),
-      description: description.trim(),
-      category: category.trim(),
+      name: cleanName,
+      description: cleanDescription,
+      category: cleanCategory,
+      image: finalImage,
       embedding
     });
 

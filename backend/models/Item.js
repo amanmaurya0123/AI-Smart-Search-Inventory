@@ -16,6 +16,11 @@ const itemSchema = new mongoose.Schema({
     required: true,
     trim: true
   },
+  image: {
+    type: String,
+    required: false,
+    default: ''
+  },
   embedding: {
     type: [Number],
     required: true

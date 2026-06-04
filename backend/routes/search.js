@@ -6,42 +6,64 @@ const { generateEmbedding, findMostSimilar } = require('../utils/embeddings');
 /**
  * POST /api/search
  * Search for items using semantic similarity
- * Request body: { query: string, limit?: number }
+ * Request body: { query: string, category?: string, limit?: number, minSimilarity?: number }
  */
 router.post('/', async (req, res) => {
   try {
-    const { query, limit = 10 } = req.body;
+    const { query, category, limit = 10, minSimilarity = 0.1 } = req.body;
 
-    if (!query || query.trim() === '') {
+    if (!query || typeof query !== 'string' || query.trim() === '') {
       return res.status(400).json({ error: 'Query is required' });
     }
 
-    // Generate embedding for the search query
-    const queryEmbedding = await generateEmbedding(query.trim());
+    const cleanQuery = query.trim();
+    const parsedLimit = parseInt(limit);
+    const parsedMinSimilarity = parseFloat(minSimilarity);
 
-    // Get all items from database
-    const items = await Item.find({});
-
-    if (items.length === 0) {
-      return res.json({ results: [], message: 'No items found in inventory' });
+    if (isNaN(parsedLimit) || parsedLimit <= 0) {
+      return res.status(400).json({ error: 'Limit must be a positive integer' });
+    }
+    if (isNaN(parsedMinSimilarity)) {
+      return res.status(400).json({ error: 'minSimilarity must be a valid number' });
     }
 
-    // Find most similar items
-    const similarItems = findMostSimilar(queryEmbedding, items, limit);
+    // Generate embedding for the search query
+    const queryEmbedding = await generateEmbedding(cleanQuery);
 
-    // Filter out items with very low similarity scores (optional)
-    const filteredResults = similarItems.filter(item => item.similarity > 0.1);
+    // Build database query
+    const dbQuery = {};
+    if (category && typeof category === 'string' && category.trim() !== '') {
+      dbQuery.category = category.trim();
+    }
+
+    // Get items from database (optimized to filter by category at DB level)
+    const items = await Item.find(dbQuery);
+
+    if (items.length === 0) {
+      return res.json({ 
+        results: [], 
+        message: category ? `No items found in category: ${category}` : 'No items found in inventory' 
+      });
+    }
+
+    // Find most similar items using hybrid search
+    const similarItems = findMostSimilar(queryEmbedding, items, parsedLimit, cleanQuery);
+
+    // Filter out items with very low similarity scores
+    const filteredResults = similarItems.filter(item => item.similarity >= parsedMinSimilarity);
 
     res.json({
       results: filteredResults,
-      query: query,
+      query: cleanQuery,
+      category: category ? category.trim() : null,
       totalResults: filteredResults.length,
       searchedItems: items.length
     });
 
   } catch (error) {
-    console.error('Search error:', error);
-    res.status(500).json({ error: 'Failed to perform search' });
+    console.error('Search error:', error.message);
+    console.error('Search error stack:', error.stack);
+    res.status(500).json({ error: 'Failed to perform search', details: error.message });
   }
 });
 
@@ -61,7 +83,7 @@ router.get('/categories', async (req, res) => {
 
 /**
  * POST /api/search/category
- * Search within a specific category
+ * Search within a specific category (backward compatibility)
  * Request body: { query: string, category: string, limit?: number }
  */
 router.post('/category', async (req, res) => {
@@ -76,29 +98,32 @@ router.post('/category', async (req, res) => {
       return res.status(400).json({ error: 'Category is required' });
     }
 
+    const cleanQuery = query.trim();
+    const cleanCategory = category.trim();
+
     // Generate embedding for the search query
-    const queryEmbedding = await generateEmbedding(query.trim());
+    const queryEmbedding = await generateEmbedding(cleanQuery);
 
     // Get items from specific category
-    const items = await Item.find({ category: category.trim() });
+    const items = await Item.find({ category: cleanCategory });
 
     if (items.length === 0) {
       return res.json({ 
         results: [], 
-        message: `No items found in category: ${category}` 
+        message: `No items found in category: ${cleanCategory}` 
       });
     }
 
     // Find most similar items within the category
-    const similarItems = findMostSimilar(queryEmbedding, items, limit);
+    const similarItems = findMostSimilar(queryEmbedding, items, limit, cleanQuery);
 
     // Filter out items with very low similarity scores
     const filteredResults = similarItems.filter(item => item.similarity > 0.1);
 
     res.json({
       results: filteredResults,
-      query: query,
-      category: category,
+      query: cleanQuery,
+      category: cleanCategory,
       totalResults: filteredResults.length,
       searchedItems: items.length
     });

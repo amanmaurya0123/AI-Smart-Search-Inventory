@@ -7,16 +7,21 @@ const itemRoutes = require('./routes/items');
 const searchRoutes = require('./routes/search');
 
 const app = express();
-const PORT = process.env.PORT || 5000;
+const PORT = process.env.PORT || 5002;
 
 // Middleware
 app.use(cors());
 app.use(express.json());
 
 // Connect to MongoDB
-mongoose.connect(process.env.MONGODB_URI || 'mongodb://localhost:27017/smart-search-inventory', {
+// mongoose.connect(process.env.MONGODB_URI || 'mongodb://localhost:27017/smart-search-inventory', {
+//   useNewUrlParser: true,
+//   useUnifiedTopology: true,
+// })
+mongoose.connect(process.env.MONGODB_URI, {
   useNewUrlParser: true,
   useUnifiedTopology: true,
+  // bufferMaxEntries: 0
 })
 .then(() => console.log('MongoDB connected successfully'))
 .catch((err) => console.error('MongoDB connection error:', err));
